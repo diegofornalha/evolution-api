@@ -46,3 +46,7 @@ lerna-debug.log*
 .tool-versions
 
 /prisma/migrations/*
+.env.dev
+.env.dev-local
+.gitignore
+.env.production
