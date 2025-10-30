@@ -1,0 +1,75 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: evolution-postgres-dev
+    restart: always
+    environment:
+      POSTGRES_DB: evolution_dev
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: EvolutionDevPg2025!
+    ports:
+      - "5435:5432"
+    volumes:
+      - evolution_postgres_dev:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    container_name: evolution-redis-dev
+    restart: always
+    command: redis-server --requirepass EvolutionDevRedis2025!
+    ports:
+      - "6382:6379"
+
+  evolution-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: evolution-api-dev
+    restart: always
+    ports:
+      - "8081:8080"
+    env_file:
+      - .env.dev
+    environment:
+      # Server
+      - SERVER_TYPE=http
+      - SERVER_PORT=8080
+      - SERVER_URL=http://195.35.19.73:8081
+
+      # Database
+      - DATABASE_ENABLED=true
+      - DATABASE_PROVIDER=postgresql
+      - DATABASE_CONNECTION_URI=postgresql://postgres:EvolutionDevPg2025!@postgres:5432/evolution_dev
+      - DATABASE_SAVE_DATA_INSTANCE=true
+      - DATABASE_SAVE_DATA_NEW_MESSAGE=true
+
+      # Redis
+      - REDIS_ENABLED=true
+      - REDIS_URI=redis://:EvolutionDevRedis2025!@redis:6379
+
+      # Cache
+      - CACHE_REDIS_ENABLED=true
+      - CACHE_REDIS_URI=redis://:EvolutionDevRedis2025!@redis:6379/1
+
+      # Authentication
+      - AUTHENTICATION_TYPE=apikey
+      - AUTHENTICATION_API_KEY=EvolutionDev2025Key
+
+      # Log
+      - LOG_LEVEL=DEBUG
+      - LANGUAGE=pt-BR
+
+    volumes:
+      - ./src:/evolution/src:delegated
+      - evolution_instances_dev:/evolution/instances
+      - evolution_store_dev:/evolution/store
+    depends_on:
+      - postgres
+      - redis
+
+volumes:
+  evolution_postgres_dev:
+  evolution_instances_dev:
+  evolution_store_dev:

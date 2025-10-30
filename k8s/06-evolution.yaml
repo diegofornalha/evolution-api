@@ -1,0 +1,244 @@
+---
+# PVC para armazenar instâncias/sessões do WhatsApp
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: evolution-instances-pvc
+  namespace: evolution-api
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+---
+# PVC para armazenar arquivos/media
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: evolution-store-pvc
+  namespace: evolution-api
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: evolution-api
+  namespace: evolution-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: evolution-api
+  template:
+    metadata:
+      labels:
+        app: evolution-api
+    spec:
+      initContainers:
+      - name: wait-for-db
+        image: busybox:1.35
+        command: ['sh', '-c', 'until nc -z postgres-service 5432; do echo waiting for postgres; sleep 2; done;']
+      containers:
+      - name: evolution-api
+        image: atendai/evolution-api:latest
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        # Server
+        - name: SERVER_TYPE
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: SERVER_TYPE
+        - name: SERVER_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: SERVER_PORT
+        - name: SERVER_URL
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: SERVER_URL
+
+        # Database
+        - name: DATABASE_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: DATABASE_ENABLED
+        - name: DATABASE_PROVIDER
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: DATABASE_PROVIDER
+        - name: DATABASE_CONNECTION_URI
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: DATABASE_CONNECTION_URI
+        - name: DATABASE_SAVE_DATA_INSTANCE
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: DATABASE_SAVE_DATA_INSTANCE
+        - name: DATABASE_SAVE_DATA_NEW_MESSAGE
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: DATABASE_SAVE_DATA_NEW_MESSAGE
+
+        # Redis
+        - name: REDIS_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: REDIS_ENABLED
+        - name: REDIS_URI
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: REDIS_URI
+
+        # Cache
+        - name: CACHE_REDIS_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: CACHE_REDIS_ENABLED
+        - name: CACHE_REDIS_URI
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: CACHE_REDIS_URI
+
+        # Authentication
+        - name: AUTHENTICATION_TYPE
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: AUTHENTICATION_TYPE
+        - name: AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES
+        - name: AUTHENTICATION_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: evolution-secrets
+              key: AUTHENTICATION_API_KEY
+        - name: AUTHENTICATION_JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: evolution-secrets
+              key: AUTHENTICATION_JWT_SECRET
+
+        # Chatwoot
+        - name: CHATWOOT_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: CHATWOOT_ENABLED
+
+        # Log
+        - name: LOG_LEVEL
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: LOG_LEVEL
+        - name: LANGUAGE
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: LANGUAGE
+
+        # WhatsApp Integration (CRÍTICO para QR Code)
+        - name: INTEGRATION
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: INTEGRATION
+        - name: CONFIG_SESSION_PHONE_VERSION
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: CONFIG_SESSION_PHONE_VERSION
+        - name: CONFIG_SESSION_PHONE_CLIENT
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: CONFIG_SESSION_PHONE_CLIENT
+        - name: CONFIG_SESSION_PHONE_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: CONFIG_SESSION_PHONE_NAME
+        - name: QRCODE_LIMIT
+          valueFrom:
+            configMapKeyRef:
+              name: evolution-config
+              key: QRCODE_LIMIT
+
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "2Gi"
+            cpu: "1000m"
+
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 15
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+
+        volumeMounts:
+        - name: evolution-instances
+          mountPath: /evolution/instances
+        - name: evolution-store
+          mountPath: /evolution/store
+
+      volumes:
+      - name: evolution-instances
+        persistentVolumeClaim:
+          claimName: evolution-instances-pvc
+      - name: evolution-store
+        persistentVolumeClaim:
+          claimName: evolution-store-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: evolution-service
+  namespace: evolution-api
+spec:
+  type: NodePort
+  selector:
+    app: evolution-api
+  ports:
+    - port: 8080
+      targetPort: 8080
+      nodePort: 30800
+      protocol: TCP
+      name: http

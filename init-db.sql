@@ -1,0 +1,2 @@
+-- Script de inicialização do banco de dados
+-- Não precisa criar nada, o Evolution cria as tabelas automaticamente
